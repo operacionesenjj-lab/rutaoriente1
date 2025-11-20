@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Escanear Recibos - Crear Ruta</title>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: Arial, sans-serif;
+            background-color: #3f51b5;
+            color: white;
+        }
+        .container {
+            max-width: 800px;
+            margin: 30px auto;
+            background: rgba(30,40,70,0.93);
+            border-radius: 16px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+            padding: 24px;
+            text-align: center;
+        }
+        .back-button {
+            padding: 0.5rem 1rem;
+            font-size: 1rem;
+            border: 2px solid white;
+            border-radius: 4px;
+            background-color: transparent;
+            color: white;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            margin-bottom: 20px;
+        }
+        .back-button:hover {
+            background-color: white;
+            color: #3f51b5;
+        }
+        h1 {
+            color: white;
+            font-size: 2rem;
+            margin-bottom: 1rem;
+        }
+        .video-container {
+            position: relative;
+            margin: 20px 0;
+            width: 100%;
+            max-width: 640px;
+            background: #000;
+            border-radius: 8px;
+            overflow: hidden;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        #videoQR {
+            width: 100%;
+            height: auto;
+            border-radius: 8px;
+        }
+        #canvasQR {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+        }
+        .controls {
+            margin: 20px 0;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+        }
+        button {
+            padding: 12px 24px;
+            font-size: 16px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        button:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+        .cerrar-camara-btn {
+            background-color: #e74c3c;
+        }
+        .cerrar-camara-btn:hover {
+            background-color: #c0392b;
+        }
+        #resultadoQR {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            font-size: 18px;
+            min-height: 60px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            white-space: pre-wrap;
+            word-break: break-word;
+            color: #222;
+        }
+        #mensajeErrorQR {
+            color: #ff0000;
+            margin-top: 10px;
+            padding: 10px;
+            background-color: #ffe6e6;
+            border-radius: 4px;
+            display: none;
+        }
+        .flashlight-btn {
+            padding: 12px 24px;
+            font-size: 16px;
+            background-color: #ffb300;
+            color: #222;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+            margin-left: 10px;
+        }
+        .flashlight-btn.on {
+            background-color: #ffd740;
+            color: #222;
+        }
+        @media (max-width: 600px) {
+            .container {
+                padding: 10px;
+            }
+            button {
+                padding: 10px 20px;
+                font-size: 14px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <button onclick="cerrarCamara()" class="back-button cerrar-camara-btn">Cerrar Cámara</button>
+        <h1>Escanear Recibos para Ruta</h1>
+        <div class="video-container">
+            <video id="videoQR" autoplay playsinline></video>
+            <canvas id="canvasQR"></canvas>
+        </div>
+        <div class="controls">
+            <button id="iniciarCamaraQR">Abrir Cámara</button>
+            <button id="detenerCamaraQR" disabled>Cerrar Cámara</button>
+            <button id="cambiarCamaraQR" disabled>Cambiar Cámara</button>
+            <button id="flashlightBtn" class="flashlight-btn" style="display:none;" title="Encender/Apagar linterna">
+                <i class="fa-solid fa-bolt"></i> Linterna
+            </button>
+        </div>
+        <div id="resultadoQR">Esperando código QR de recibo...</div>
+        <div id="mensajeErrorQR"></div>
+    </div>
+    <script>
+        const videoQR = document.getElementById('videoQR');
+        const canvasQR = document.getElementById('canvasQR');
+        const ctxQR = canvasQR.getContext('2d');
+        const resultadoQR = document.getElementById('resultadoQR');
+        const mensajeErrorQR = document.getElementById('mensajeErrorQR');
+        const btnIniciarQR = document.getElementById('iniciarCamaraQR');
+        const btnDetenerQR = document.getElementById('detenerCamaraQR');
+        const btnCambiarQR = document.getElementById('cambiarCamaraQR');
+        const btnFlashlight = document.getElementById('flashlightBtn');
+        let streamQR = null;
+        let procesandoQR = false;
+        let camaraActualQR = 'environment';
+        let ultimoQRDetectado = '';
+        let flashlightOn = false;
+        let currentVideoTrack = null;
+        let carpetaId = null;
+
+        // Obtener ID de carpeta desde URL o localStorage
+        function obtenerCarpetaId() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const id = urlParams.get('carpetaId') || localStorage.getItem('carpeta_ruta_activa');
+            if (id) {
+                return parseInt(id);
+            }
+            return null;
+        }
+
+        btnIniciarQR.onclick = iniciarCamaraQR;
+        btnDetenerQR.onclick = detenerCamaraQR;
+        btnCambiarQR.onclick = cambiarCamaraQR;
+        btnFlashlight.addEventListener('click', () => toggleFlashlight());
+
+        function cerrarCamara() {
+            detenerCamaraQR();
+            window.location.href = 'manifiestos.html';
+        }
+
+        function mostrarErrorQR(mensaje) {
+            mensajeErrorQR.textContent = mensaje;
+            mensajeErrorQR.style.display = 'block';
+            setTimeout(() => { mensajeErrorQR.style.display = 'none'; }, 5000);
+        }
+
+        async function iniciarCamaraQR() {
+            try {
+                const constraints = {
+                    video: {
+                        facingMode: camaraActualQR,
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 },
+                        frameRate: { ideal: 50, max: 60 }
+                    }
+                };
+                streamQR = await navigator.mediaDevices.getUserMedia(constraints);
+                videoQR.srcObject = streamQR;
+                btnIniciarQR.disabled = true;
+                btnDetenerQR.disabled = false;
+                btnCambiarQR.disabled = false;
+                
+                currentVideoTrack = streamQR.getVideoTracks()[0];
+                if (currentVideoTrack && typeof currentVideoTrack.getCapabilities === 'function') {
+                    const caps = currentVideoTrack.getCapabilities();
+                    if (caps.torch) {
+                        btnFlashlight.style.display = '';
+                    } else {
+                        btnFlashlight.style.display = 'none';
+                    }
+                } else {
+                    btnFlashlight.style.display = 'none';
+                }
+                
+                videoQR.onloadedmetadata = () => {
+                    canvasQR.width = videoQR.videoWidth;
+                    canvasQR.height = videoQR.videoHeight;
+                    detectarQRLoop();
+                };
+                
+                mensajeErrorQR.style.display = 'none';
+            } catch (error) {
+                mostrarErrorQR('No se pudo acceder a la cámara: ' + error.message);
+            }
+        }
+
+        function detenerCamaraQR() {
+            if (streamQR) {
+                streamQR.getTracks().forEach(track => track.stop());
+                videoQR.srcObject = null;
+                ctxQR.clearRect(0, 0, canvasQR.width, canvasQR.height);
+                btnIniciarQR.disabled = false;
+                btnDetenerQR.disabled = true;
+                btnCambiarQR.disabled = true;
+                ultimoQRDetectado = '';
+                
+                if (flashlightOn) {
+                    toggleFlashlight(false);
+                }
+                btnFlashlight.style.display = 'none';
+            }
+        }
+
+        async function cambiarCamaraQR() {
+            camaraActualQR = camaraActualQR === 'environment' ? 'user' : 'environment';
+            detenerCamaraQR();
+            await iniciarCamaraQR();
+        }
+
+        async function toggleFlashlight(forceState) {
+            if (!currentVideoTrack) return;
+            try {
+                const mode = typeof forceState === 'boolean' ? forceState : !flashlightOn;
+                await currentVideoTrack.applyConstraints({ advanced: [{ torch: mode }] });
+                flashlightOn = mode;
+                btnFlashlight.classList.toggle('on', flashlightOn);
+                btnFlashlight.innerHTML = flashlightOn
+                    ? '<i class="fa-solid fa-bolt"></i> Linterna ON'
+                    : '<i class="fa-solid fa-bolt"></i> Linterna';
+            } catch (e) {
+                mostrarErrorQR('No se pudo controlar la linterna en este dispositivo.');
+            }
+        }
+
+        function detectarQRLoop() {
+            if (!streamQR || procesandoQR) {
+                requestAnimationFrame(detectarQRLoop);
+                return;
+            }
+            procesandoQR = true;
+            
+            try {
+                ctxQR.drawImage(videoQR, 0, 0, canvasQR.width, canvasQR.height);
+                const imageData = ctxQR.getImageData(0, 0, canvasQR.width, canvasQR.height);
+                
+                const code = jsQR(imageData.data, imageData.width, imageData.height, {
+                    inversionAttempts: 'attemptBoth',
+                });
+                
+                if (code) {
+                    ctxQR.beginPath();
+                    ctxQR.lineWidth = 4;
+                    ctxQR.strokeStyle = "#FF3B58";
+                    ctxQR.moveTo(code.location.topLeftCorner.x, code.location.topLeftCorner.y);
+                    ctxQR.lineTo(code.location.topRightCorner.x, code.location.topRightCorner.y);
+                    ctxQR.lineTo(code.location.bottomRightCorner.x, code.location.bottomRightCorner.y);
+                    ctxQR.lineTo(code.location.bottomLeftCorner.x, code.location.bottomLeftCorner.y);
+                    ctxQR.closePath();
+                    ctxQR.stroke();
+                    
+                    if (code.data !== ultimoQRDetectado) {
+                        ultimoQRDetectado = code.data;
+                        procesarCodigoRecibo(code.data);
+                    }
+                }
+                
+                procesandoQR = false;
+                requestAnimationFrame(detectarQRLoop);
+            } catch (error) {
+                procesandoQR = false;
+                requestAnimationFrame(detectarQRLoop);
+            }
+        }
+
+        function procesarCodigoRecibo(codigoCompleto) {
+            resultadoQR.textContent = `Código detectado: ${codigoCompleto}`;
+            
+            // Formato esperado: RECIBO,CANTIDAD:...
+            // Ejemplo: 415545,3:042
+            // Antes de la coma = recibo (puede tener letras y números)
+            // Después de la coma y antes de los dos puntos = cantidad de piezas
+            
+            const partes = codigoCompleto.split(',');
+            if (partes.length < 2) {
+                mostrarErrorQR('Código no válido. Formato esperado: RECIBO,CANTIDAD:... (ej: 415545,3:042)');
+                return;
+            }
+            
+            const numeroRecibo = partes[0].trim(); // Recibo (puede tener letras)
+            const parteCantidad = partes[1].split(':')[0].trim(); // Cantidad antes de los dos puntos
+            const totalPiezas = parseInt(parteCantidad);
+            
+            if (isNaN(totalPiezas) || totalPiezas < 1) {
+                mostrarErrorQR('Cantidad de piezas no válida. Debe ser un número mayor a 0.');
+                return;
+            }
+            
+            // Obtener ID de carpeta
+            carpetaId = obtenerCarpetaId();
+            if (!carpetaId) {
+                mostrarErrorQR('No se encontró la ruta. Por favor, vuelve a "Crear Rutas" y selecciona una ruta.');
+                return;
+            }
+            
+            // Buscar carpeta y agregar recibo
+            try {
+                const carpetas = JSON.parse(localStorage.getItem('carpetas_manifiestos') || '[]');
+                const carpeta = carpetas.find(c => c.id === carpetaId);
+                
+                if (!carpeta) {
+                    mostrarErrorQR('Ruta no encontrada.');
+                    return;
+                }
+                
+                // Verificar si el recibo ya existe
+                if (!carpeta.recibos) {
+                    carpeta.recibos = [];
+                }
+                
+                const reciboExistente = carpeta.recibos.find(r => r.numero === numeroRecibo && r.piezas === totalPiezas);
+                if (reciboExistente) {
+                    resultadoQR.textContent = `Recibo ${numeroRecibo} con ${totalPiezas} pieza(s) ya existe en la ruta "${carpeta.nombre}"`;
+                    mostrarErrorQR('Este recibo ya fue agregado anteriormente.');
+                    return;
+                }
+                
+                // Agregar recibo
+                carpeta.recibos.push({
+                    numero: numeroRecibo,
+                    piezas: totalPiezas,
+                    piezasData: {}
+                });
+                
+                // Recalcular números de orden para esta carpeta
+                let numeroOrden = 1;
+                carpeta.recibos.forEach(r => {
+                    for (let i = 1; i <= r.piezas; i++) {
+                        r.piezasData = r.piezasData || {};
+                        r.piezasData[i] = r.piezasData[i] || {};
+                        r.piezasData[i].numeroOrden = numeroOrden++;
+                    }
+                });
+                
+                // Guardar
+                localStorage.setItem('carpetas_manifiestos', JSON.stringify(carpetas));
+                
+                resultadoQR.textContent = `✓ Recibo ${numeroRecibo} agregado con ${totalPiezas} pieza(s) a la ruta "${carpeta.nombre}"`;
+                resultadoQR.style.color = '#27ae60';
+                resultadoQR.style.fontWeight = 'bold';
+                
+                setTimeout(() => {
+                    resultadoQR.textContent = 'Esperando código QR de recibo...';
+                    resultadoQR.style.color = '#222';
+                    resultadoQR.style.fontWeight = 'normal';
+                }, 3000);
+                
+            } catch (error) {
+                console.error('Error procesando recibo:', error);
+                mostrarErrorQR('Error al procesar el recibo: ' + error.message);
+            }
+        }
+
+        // Cargar datos al iniciar
+        window.onload = function() {
+            carpetaId = obtenerCarpetaId();
+            if (!carpetaId) {
+                mostrarErrorQR('No se encontró la ruta. Serás redirigido...');
+                setTimeout(() => {
+                    window.location.href = 'manifiestos.html';
+                }, 2000);
+            }
+        };
+    </script>
+</body>
+</html>
+
